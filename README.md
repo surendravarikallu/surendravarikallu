@@ -173,16 +173,22 @@
 
 ### 🏛️ KITAghire.in — *College Training & Placement Portal · Live*
 
-> Production-grade platform replacing 100% of manual placement department paperwork at KITS, currently serving administration, students, and recruiters.
+> Production-grade platform replacing 100% of manual placement department paperwork at KITS, serving administration, TPO coordinators, students, NSS cells, and alumni on PostgreSQL 18 (`23` Drizzle ORM tables across `portal,core,public`).
 
-*   **Administrative Dashboard:** Real-time placement analytics and student registration tracking, supporting 300+ concurrent active users during placement drives.
-*   **Student Portfolios:** Manages individual academic scores, placement histories, and training progress with role-based access control.
-*   **Reporting Automation:** Automated Excel/PDF report generation, reducing administrative reporting time by ~80%.
+*   **Administrative & Placement Drive Workflows:** Real-time placement analytics, company drive registration gating (`drive_registrations`, `debarred_students`), ExamCell B.Tech CGPA/backlog sync (`npm run sync:cgpa`), and May 1st automated academic year rollover.
+*   **NSS, Training & Alumni Operations:** Integrated NSS blood donor registry & Razorpay ledger (`6` NSS tables), CRT training attendance/test tracking, alumni graduation pipeline, and SSO integration into Skillnox.
+*   **Reporting & Hardened Auth:** Automated Excel/PDF/Word reporting (`exceljs`, `pdfkit`, `jspdf`, `docx`), daily PG 18 `pg_dump` backups, multi-format Argon2id/Bcrypt/Scrypt auth, timing-safe CSRF, custom CSP, `audit_logs`, and `safeHref()` XSS sanitization.
 
-| Link | Detail |
+| Document | Link |
 |---|---|
 | 🔗 **Live Portal** | [kitaghire.in](https://kitaghire.in) |
-| 🛠️ **Stack** | React · Node.js · PostgreSQL |
+| 📚 **Docs Hub** | [KITAghire Documentation Index →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/kitaghire/README.md) |
+| ⚙️ **Current Topology** | [PM2 Runtime, Auth, NSS & Schedulers →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/kitaghire/ARCHITECTURE_CURRENT.md) |
+| 📐 **System Architecture** | [System Design Document →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/kitaghire/SYSTEM_DESIGN_DOCUMENT.md) |
+| 🗄️ **Database Design** | [23-Table Multi-Schema Reference →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/kitaghire/DATABASE_SCHEMA.md) |
+| 🛡️ **Security Controls** | [Argon2id, CSRF, CSP & Upload Guards →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/kitaghire/SECURITY.md) |
+| 🔧 **Deployment Ops** | [Production Deployment Guide →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/kitaghire/DEPLOYMENT_GUIDE.md) |
+| 🛠️ **Stack** | React · TypeScript · Node.js 22 · Express · PostgreSQL 18 · Drizzle ORM · Razorpay · Brevo |
 | 📁 **Codebase** | Private (available for live demo upon request) |
 
 ---
