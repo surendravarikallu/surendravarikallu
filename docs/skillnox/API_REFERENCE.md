@@ -1,4 +1,4 @@
-﻿# Skillnox API Design Reference & Endpoint Specifications
+# Skillnox API Design Reference & Endpoint Specifications
 
 This document outlines the RESTful API endpoints and WebSocket architecture of the Skillnox platform. It serves as a comprehensive reference of our contract-first API design, authentication flows, inputs validation, and response envelopes.
 
@@ -9,11 +9,11 @@ This document outlines the RESTful API endpoints and WebSocket architecture of t
 ### Base URL
 All API requests are prefixed with `/api` (or `/api/v1` in production proxies).
 
-### Authentication & Sessions
-- **Authentication Strategy**: Cookie-based sessions backed by Redis store (clustered mode) or MemoryStore.
-- **Session ID Cookie**: `sid` (HttpOnly, Secure, SameSite: Strict/Lax).
-- **Default Expiry**: 2 Hours.
-- **CORS Rules**: Credentials: `true`, dynamic origin validation.
+### Authentication, Sessions & CSRF Defense
+- **Authentication Strategy**: Cookie-based sessions backed by dedicated Redis (`skillnox-redis` on `:6381`, `connect-redis`) with PostgreSQL/MemoryStore fallback.
+- **Session ID Cookie**: `sid` (`HttpOnly`, `Secure` in production, `SameSite: Strict/Lax`).
+- **CORS & CSRF Defense (`server/index.ts`)**: `Sec-Fetch-Site: cross-site` blocks cross-site mutations (`403`), alongside explicit `Origin` / `Referer` allowlist checks (`kitaghire.in`, `skillnox.kitaghire.in`, `kitsakshar.kitaghire.in`, LAN IPs) on all non-GET `/api` requests.
+- **Rate Limiting (`server/routes.ts`)**: `ultraRateLimit(2000, 60000)` (`2,000` req/min per user for campus lab networks).
 
 ### Standard Response Schemas
 
@@ -268,7 +268,23 @@ All API requests are prefixed with `/api` (or `/api/v1` in production proxies).
 
 ---
 
-## 5. Socket.IO Real-time Events
+## 5. Multi-Round Sections, Repo-IDE, Proctoring & Invite APIs
+
+### Assessment Invitations (`server/routes/assess.ts`)
+- **Admin Invitation Management**: `POST /api/admin/invitations/send`, `GET /api/admin/invitations/:contestId`, `POST /api/admin/invitations/:id/resend`, `DELETE /api/admin/invitations/:id`.
+- **Candidate Invite Flow**: `GET /api/assess/:token` → `POST /api/assess/:token/register` → `GET /api/assess/:token/terms-content` → `POST /api/assess/:token/accept-terms` → `POST /api/assess/:token/precheck-complete` → `POST /api/assess/:token/start-exam`.
+
+### Multi-Round Sections & Repo-IDE (`server/routes/sections.ts`, `repo.ts`, `repo-ai.ts`)
+- **Section Progression**: `GET /api/contests/:contestId/sections`, `POST /api/contests/:contestId/sections/:sectionId/advance`.
+- **Repo-IDE Assessment & Simulation**: `GET /api/repo/:contestId/challenges`, `POST /api/repo/:challengeId/draft` (Redis draft persistence), `POST /api/repo/:challengeId/run`, `POST /api/repo/:challengeId/submit` (`repo-runner.ts` Docker Mocha sandbox), `POST /api/repo/:challengeId/assist` (guardrailed Groq/NVIDIA coding assistant), `POST /api/contests/:contestId/simulation/submit` (`sim-grader.ts`), `GET /api/contests/:contestId/debrief`.
+
+### AI Proctoring & Health (`server/routes.ts`, `server/index.ts`)
+- **Proctoring**: `GET /api/contests/:contestId/proctor-features`, `POST /api/contests/:contestId/proctor-violation`, `GET /api/contests/:contestId/proctor-events`, and admin-only sandboxed media delivery at `GET /uploads/proctor/*`.
+- **Health & Time**: `GET /api/health`, `GET /api/time`, `GET /api/admin/system-stats`.
+
+---
+
+## 6. Socket.IO Real-time Events
 
 ### Connection Setup
 Clients connect to `/socket.io/` namespace using sticky sessions and WebSocket protocol.
@@ -280,7 +296,7 @@ Clients connect to `/socket.io/` namespace using sticky sessions and WebSocket p
 
 ---
 
-## 6. Production Middleware Proof: Request Schema Validation
+## 7. Production Middleware Proof: Request Schema Validation
 
 This Zod validation middleware is used in Express route handlers to intercept invalid payloads before they hit application logic, keeping logic clean and types tight:
 

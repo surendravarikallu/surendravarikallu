@@ -1,145 +1,94 @@
-# System Design Document — Skillnox.AI Interview Platform
+# System Architecture — Skillnox.AI Platform
 
-## 1. Executive Summary
+> **Related Deep-Dives:**
+> - [Architecture, Benchmarks & Load-Test Dossier](./ARCHITECTURE_AND_BENCHMARKS.md)
+> - [Full Load & Stress Test Report (k6 v0.54.0)](./LOAD_TEST_REPORT.md)
+> - [Cloud AI Models Architecture](./README_AI_MODELS.md)
+> - [Career-Ops India Scanner & CV Engine](./CAREER_OPS_AND_SCANNER.md)
+> - [Redis & High-Concurrency Architecture](./REDIS_AND_SCALING_ARCHITECTURE.md)
 
-Skillnox.AI is an AI-powered placement interview simulation platform that evaluates candidates using high-speed NVIDIA NIM Cloud APIs (`meta/llama-3.1-8b-instruct`) and Groq Cloud Whisper STT, with local Ollama models (`qwen3.5:9b`) serving as a fallback. The system orchestrates multi-round interview simulations (Aptitude → Technical → HR), scores answers in real-time using FastAPI inference pipelines, and provides recruiter-facing portfolio sharing.
+## Overview
 
-## 2. System Architecture
+**Skillnox.AI** is a multi-tier, cloud-AI-pooled placement readiness, mock interview, and Career-Ops job intelligence platform serving [skillnoxai.kitaghire.in](https://skillnoxai.kitaghire.in) (`https://github.com/surendravarikallu/skillnox_ai`).
 
-### 2.1 High-Level Architecture
+The platform consists of four main layers:
+1. **Frontend SPA** (React 18, TypeScript, Vite, Tailwind CSS, Radix UI, Framer Motion)
+2. **Backend Cluster** (`skillnoxai-prod` — PM2 4-worker cluster on Node.js 22 / Express / TypeScript `:5070`, WebSocket `/ws/interview`, off-thread `BcryptWorkerPool` & PDF extraction workers, `$O(\log N)$` `EvaluationQueue`, and embedded `Career-Ops` service at commit `9480835ca`)
+3. **Dual Cloud AI Microservice Tier** (`skillnox-ai-engine` `:8060` + `skillnox-ai-engine-standby` `:8061`, Python FastAPI, `asyncio.Semaphore(150)`, Groq Cloud + NVIDIA NIM failover, zero local Ollama weights or fallback in production)
+4. **Data & Caching Layer** (PostgreSQL 18 `kitaghire` with `17` Drizzle ORM tables + dedicated Docker Redis 7 `:6382` for SWR snapshots, distributed Lua locks, Pub/Sub cache invalidation, and shared API key `429` cooldowns)
 
-```
-                      ┌──────────────────────────┐
-                      │   Client Web Browser     │
-                      │  (React 18 SPA + Vite)   │
-                      └────────────┬─────────────┘
-                                   │ HTTPS (REST API)
-                                   ▼
-                      ┌──────────────────────────┐
-                      │   Node.js / Express.js   │
-                      │   (API Gateway + Auth)   │
-                      └───┬──────────┬───────────┘
-                          │          │
-          ┌───────────────▼──┐  ┌────▼───────────────────┐
-          │  PostgreSQL 15   │  │  Python FastAPI Service │
-          │  (Drizzle ORM)   │  │  (Port 8000)           │
-          │  Primary DB      │  ├────────────────────────┤
-          └──────────────────┘  │ NVIDIA NIM Cloud API   │
-                                │ (Llama 3.1 8B Primary) │
-                                │                        │
-                                │ (Fallback: Ollama LLM) │
-                                └────────────────────────┘
-```
+---
 
-### 2.2 Component Architecture
+## High-Level System Architecture
 
-1. **Frontend (Client)**
-   * **Framework**: React 18 + TypeScript + Vite, styled with Tailwind CSS and shadcn/ui components.
-   * **State Management**: TanStack React Query for server-state caching and declarative data fetching.
-   * **Interview Room**: Real-time question display with speech-to-text transcription (Groq Cloud Whisper API / Web Speech API), timed answer submission, and emotion detection via webcam capture (NVIDIA Vision API / HSEmotion).
-   * **Recruiter Portfolio**: Public `/shared/report/:token` route renders a privacy-masked, read-only candidate scorecard accessible without authentication.
+```mermaid
+flowchart LR
+  U["Students / Admins<br/>React 18 + WebSocket"] --> CF["Cloudflare Tunnel<br/>skillnoxai.kitaghire.in"]
+  CF --> EX
 
-2. **Backend (Node.js API Gateway)**
-   * **Express.js Server**: RESTful API with JWT-based authentication (cookie transport), Zod schema validation, and gzip compression.
-   * **Multi-Round Engine**: The `POST /api/interviews/:id/next-round` endpoint evaluates the current round's average score against a configurable passing threshold. If passed, it generates questions for the next round from a 1,000+ company-specific question bank. If failed, the interview terminates.
-   * **Evaluation Queue**: A priority queue (`EvaluationQueue` class) with concurrency limiting (2 active evaluations), retry backoff (up to 3 attempts with 5s × attempt delay), load shedding (rejects at 100 pending), and heuristic fallback scoring.
-   * **Background Scheduler Worker**: A `setInterval`-based poller (30s interval) that auto-enrolls students into scheduled placement campaigns when the launch time arrives. Cleans up on `SIGINT`/`SIGTERM`.
+  subgraph Node["PM2 cluster, 4 workers (:5070)"]
+    EX["Express REST + /ws/interview<br/>+ Off-Thread Bcrypt & PDF Workers"]
+    EQ["EvaluationQueue<br/>O(log N) max-heap, 8 concurrent/worker,<br/>3 retries, 5s x attempt backoff,<br/>cap 2,000 then load-shed"]
+    CO["Career-Ops service<br/>services/career-ops @ 9480835ca<br/>67 curated India boards + Typst/PDF CVs"]
+    BR["AI bridge server/pythonAI.ts<br/>round-robin + 10s unhealthy failover"]
+    EX --> EQ --> BR
+    EX --> CO -->|"/v1/chat/completions"| BR
+  end
 
-3. **AI Service (Python FastAPI + NVIDIA NIM & Ollama)**
-   * **NVIDIA NIM Cloud API**: High-performance primary LLM inference engine using `meta/llama-3.1-8b-instruct` with multi-key pool rotation, 429 rate-limit backoff handling, and multi-socket async concurrency.
-   * **Local Ollama Fallback**: Local Ollama server (`qwen3.5:9b`) acts as an automated fallback if NVIDIA API keys are omitted or the cloud service is unreachable.
-   * **Dynamic Prompt Engineering**: Each interview question prompt is dynamically constructed using company-specific interviewer personas (e.g., Google's Googliness rubric, Amazon's Leadership Principles) and trending technical topics.
-   * **Services**: `POST /evaluate` (answer scoring), `POST /generate-question` (dynamic question generation), `POST /analyze-resume` (resume parsing with Jinja2 templates), `POST /analyze-emotion` (facial expression classification via NVIDIA Vision / HSEmotion).
-
-4. **Data Layer**
-   * **PostgreSQL 15**: Primary relational database with UUID primary keys, indexed foreign keys, and cascading deletes. Managed via Drizzle ORM with type-safe schema generation.
-   * **13 Tables**: `users`, `interviews`, `interview_questions`, `resumes`, `job_descriptions`, `personality_assessments`, `placement_probabilities`, `gd_sessions`, `scheduled_campaigns`, `interview_slots`, `daily_analytics`, `system_logs`, `global_settings`.
-
-## 3. Interview Simulation Flow
-
-```
-┌──────────┐    ┌────────────────┐    ┌─────────────────┐    ┌─────────────┐
-│ Student  │───▶│ Select Company │───▶│ Configure Sim   │───▶│  Start      │
-│ Login    │    │ & Difficulty   │    │ Mode / Rounds   │    │  Interview  │
-└──────────┘    └────────────────┘    └─────────────────┘    └──────┬──────┘
-                                                                    │
-                ┌───────────────────────────────────────────────────┘
-                ▼
-   ┌────────────────────┐     ┌─────────────────────┐     ┌──────────────┐
-   │ Round 1: Aptitude  │────▶│ Score ≥ Threshold?  │─No─▶│ Interview    │
-   │ (5 questions)      │     │ (default 40%)       │     │ Terminated   │
-   └────────────────────┘     └─────────┬───────────┘     └──────────────┘
-                                        │ Yes
-                                        ▼
-   ┌────────────────────┐     ┌─────────────────────┐     ┌──────────────┐
-   │ Round 2: Technical │────▶│ Score ≥ Threshold?  │─No─▶│ Interview    │
-   │ (5 questions)      │     │ (default 50%)       │     │ Terminated   │
-   └────────────────────┘     └─────────┬───────────┘     └──────────────┘
-                                        │ Yes
-                                        ▼
-   ┌────────────────────┐     ┌──────────────────────────────────────┐
-   │ Round 3: HR        │────▶│ Final Scoring + Feedback Generation │
-   │ (3 questions)      │     │ → Results Page + PDF Export         │
-   └────────────────────┘     └──────────────────────────────────────┘
+  BR --> P1["FastAPI :8060<br/>asyncio.Semaphore(150)"]
+  BR --> P2["FastAPI :8061 (standby)<br/>asyncio.Semaphore(150)"]
+  P1 & P2 -->|"1. primary"| GQ["Groq Cloud: openai/gpt-oss-20b<br/>+ whisper-large-v3-turbo"]
+  P1 & P2 -->|"2. on 429 / oversize"| NV["NVIDIA NIM: nemotron-3.5-bolt-e4b<br/>+ llama-3.2-11b-vision"]
+  EX & CO --> PG[("PostgreSQL 18 'kitaghire'<br/>17 Drizzle tables")]
+  EX & CO & P1 & P2 <--> RD[("Docker Redis 7 :6382<br/>SWR cache, Lua locks,<br/>shared 429 key cooldowns")]
 ```
 
-## 4. Evaluation Queue Architecture
+---
 
-The evaluation queue decouples answer submission from AI scoring to prevent request timeouts during LLM inference:
+## Multi-Round Interview Simulation Flow
 
-```
-Student submits answer
-        │
-        ▼
-┌──────────────────────────┐
-│  EvaluationQueue.add()   │
-│  Priority: 1 (default)   │
-├──────────────────────────┤
-│  Queue full (>100)?      │──Yes──▶ Load shedding: heuristic fallback
-│                          │         (word-count based scoring)
-│  No ▼                    │
-│  Sort by priority        │
-│  Process (max 2 active)  │
-├──────────────────────────┤
-│  Call Python AI Service  │
-│  evaluateAnswer()        │
-│  Timeout: 60 seconds     │
-├──────────────────────────┤
-│  Success?                │──No──▶ Retry (max 3x, backoff 5s × attempt)
-│  Yes ▼                   │         └──▶ Max retries → heuristic fallback
-│  Update DB with score    │
-└──────────────────────────┘
+```mermaid
+sequenceDiagram
+    participant S as Student Browser
+    participant N as Node PM2 Cluster (:5070)
+    participant Q as EvaluationQueue (Max-Heap)
+    participant P as FastAPI (:8060 / :8061)
+    participant C as Groq / NVIDIA NIM Cloud
+
+    S->>N: POST /api/interviews (Create session)
+    S->>N: POST /api/interviews/:id/start (Fetch sanitized questions)
+    S->>N: POST /api/interviews/:id/answer (Submit answer)
+    N->>N: Single-RTT atomic UPDATE + JOIN check
+    N->>Q: enqueue(priority, seq) -> Ack ~4 ms p50
+    Q->>P: Evaluate answer (Semaphore 150)
+    P->>C: Groq gpt-oss-20b (Failover -> NVIDIA NIM on 429)
+    C-->>P: JSON Score + Strengths + Improvements
+    P-->>Q: Result cached (ai:eval:{sha256})
+    Q->>N: Persist question score
+    S->>N: POST /api/interviews/:id/complete (Aggregate scorecard & email)
 ```
 
-## 5. Company Question Bank
+---
 
-The platform includes a structured question bank covering **23 companies** across 4 industry segments:
+## Cloud AI Evaluation & Verification Benchmarks (`2026-12-17 -> 2026-12-18`)
 
-| Segment | Companies |
-|---|---|
-| **IT Services** | TCS, Infosys, Wipro, Accenture, Cognizant, Capgemini, HCL, Tech Mahindra, L&T Infotech, Mindtree |
-| **Global Tech** | Google, Microsoft, Amazon, Meta |
-| **Indian Startups** | Zoho, Flipkart, Paytm, Razorpay, Freshworks, CRED |
-| **BFSI & Consulting** | IBM, Goldman Sachs, Deloitte |
+- **LLM Migration (`benchmark_llm_migration.py`):**
+  - Historical local CPU baseline (`skillnox-qwen:latest`, qwen2 `8.2B` `Q4_K_M`, `5.0 GB` via Ollama): `3.17–3.74 tokens/s` (`~32.7–61.6 s` per 100-token reply). Ollama fallback was completely removed from production.
+  - Production Cloud router (`30` uncached runs, Groq `openai/gpt-oss-20b` primary): **`p50 = 669 ms`**, **`p95 = 976 ms`**, **`0` errors**. NVIDIA NIM direct (`nemotron-3.5-bolt-e4b`, `10` runs): **`p50 = 1,402 ms`**, **`p95 = 1,715 ms`**.
+- **Load & Soak Testing (`k6 v0.54.0`):**
+  - **50-Minute Mock Cluster Soak (`mock_50m`, `5 → 50 → 300 → 700 → 1,000` VUs sustained `16m` + `5m` clean drain):** **`126,909` HTTP requests**, **`56,404` answers evaluated**, **`14,101` completed interviews**, **`0` interrupted iterations**, **`0.000%` flow error rate**, Login `p99 = 38.0 ms`, Answer Ack `p99 = 18.0 ms`, Scorecard E2E `p99 = 530.0 ms`, `maxQueuePending = 0`.
+  - **Real Cloud Failover Smoke (`real_cloud_small`, `8` VUs, `3m`, live Groq + NVIDIA):** `12` completed scorecards, **`0.000%` flow error rate**, `0` HTTP `429`s, Scorecard E2E `p95 = 2,591.4 ms`.
+- **Unit & Route Verification:** `17/17` PyTest tests passing across `models.llm_models`, `services.api_service`, and `utils.redis_cache`.
 
-Each company entry provides:
-- **Interviewer persona** with company-specific evaluation rubrics
-- **Round configurations** with customizable passing thresholds
-- **1,000+ curated questions** across aptitude, technical, HR, and behavioral categories
+---
 
-## 6. Security & Privacy
+## Deployment Architecture
 
-- **JWT Authentication**: Stateless token-based auth with HTTP-only cookie transport.
-- **Recruiter Data Masking**: Public portfolio links mask the candidate's last name (initials only), email address, roll number, and exclude voice/video recordings.
-- **Input Sanitization**: All user inputs are validated through Zod schemas before database insertion.
-- **Local AI Inference**: Zero data leaves the server — all LLM processing happens on-premise via Ollama.
-
-## 7. Technology Stack
-
-| Layer | Technology |
-|---|---|
-| Frontend | React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui, TanStack Query, Framer Motion |
-| Backend | Node.js, Express.js, JWT Auth, Zod Validation, Drizzle ORM |
-| AI Service | Python, FastAPI, Ollama, Qwen 2.5 3B, Jinja2 Templates |
-| Database | PostgreSQL 15, Drizzle ORM (type-safe schema) |
-| DevOps | PM2, GitHub Actions (CI/CD), Docker (optional) |
+| Service | Host Port | Management | Memory / Concurrency Notes |
+|---|---|---|---|
+| **Node.js Backend (`skillnoxai-prod`)** | `5070` | PM2 cluster (`4` workers) | Off-thread bcrypt (`2`/worker) & PDF (`4`/worker), `EvaluationQueue` concurrency `8`/worker |
+| **Python AI Service (`skillnox-ai-engine`)** | `8060` | PM2 `fork` (Uvicorn) | `asyncio.Semaphore(150)`, shared `httpx` pool, Groq + NVIDIA NIM |
+| **Python AI Standby (`skillnox-ai-engine-standby`)** | `8061` | PM2 `fork` (Uvicorn) | Automatic round-robin + `10s` unhealthy circuit failover from `pythonAI.ts` |
+| **PostgreSQL 18 (`kitaghire`)** | `5432` | Windows Service | `17` tables, `pg.Pool` `max: 20`/worker, `effective_cache_size = 8GB` |
+| **Redis 7 (`skillnoxai-redis`)** | `6382` | Docker (`redis:7-alpine`) | `512mb` `allkeys-lru`, AOF `everysec`, Pub/Sub + Lua locks + `429` key cooldowns |
+| **Cloudflare Tunnel (`cloudflared`)** | Public HTTPS | Windows Service | Proxies `https://skillnoxai.kitaghire.in` to `:5070` |

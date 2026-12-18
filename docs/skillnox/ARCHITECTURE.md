@@ -20,20 +20,20 @@ The platform uses a highly responsive, multi-tier web application architecture d
                                   │ HTTPS / WebSockets (Socket.IO)
                                   ▼
                        ┌──────────────────────┐
-                       │  Nginx Reverse Proxy │
-                       │ (SSL & Static Files) │
+                       │  Cloudflare Tunnel / │
+                       │   Reverse Proxy      │
                        └──────────┬───────────┘
                                   │ Port 3000 Load Balancing
                                   ▼
            ┌──────────────────────────────────────────────┐
            │            PM2 Cluster Manager               │
-           │  (Spawns 8/4 Clustered Node.js API Workers)  │
+           │  (Spawns 4/8 Clustered Node.js API Workers)  │
            └──────┬──────────────┬──────────────┬─────────┘
                   │              │              │
     ┌─────────────▼─────┐  ┌─────▼──────────┐  ┌─▼─────────────┐
-    │  UltraCache (L1)  │  │  Redis Cache   │  │ PostgreSQL 12 │
-    │ (In-Process LRU)  │  │   & Pub/Sub    │  │ (Drizzle ORM) │
-    │  allowStale=true  │  │  (Session/L2)  │  │ (Primary DB)  │
+    │  UltraCache (L1)  │  │  Redis 7 (:6381│  │ PostgreSQL 18 │
+    │ (In-Process LRU)  │  │  & Pub/Sub)    │  │ (Drizzle ORM) │
+    │                   │  │  (Session/L2)  │  │ (15 Tables)   │
     └───────────────────┘  └────────────────┘  └───────────────┘
 ```
 
@@ -42,16 +42,18 @@ The platform uses a highly responsive, multi-tier web application architecture d
 1.  **Frontend (Client)**: 
     *   **UI/UX**: Single Page Application built with React 18, TypeScript, Tailwind CSS, and Radix UI.
     *   **State Management**: React Query (TanStack Query) for declarative server-state management and client-side response caching.
-    *   **Code Editor**: Embedded Monaco Editor for live multi-language code editing.
+    *   **Code Editor**: Embedded Monaco Editor (loaded with SRI verification) for live multi-language code editing and in-browser Repo-IDE workspaces.
     *   **Real-time Services**: Socket.IO client for live leaderboard ranking updates, remaining contest timers, and async submission progress.
-2.  **Backend (API & Execution Gateway)**:
-    *   **Process Management**: PM2 Clustered mode running 4-8 Node.js/Express.js workers.
-    *   **Routing & Controller**: Express.js APIs validated dynamically using Zod schemas.
-    *   **Database Access**: Drizzle ORM providing type-safe SQL query generation over PostgreSQL 12.
-    *   **In-Process Execution Limiter**: `AsyncSemaphore` class restricting concurrent compilations (up to `MAX_CONCURRENT_EXECUTIONS`) to prevent CPU starvation on the main event loop.
+    *   **Client Hardening**: Externalized anti-cheat listener (`client/src/anti-cheat-init.ts`) and multimodal webcam/audio proctoring hooks (`anti-cheat.tsx`).
+2.  **Backend (API, Proctoring & Execution Gateway)**:
+    *   **Process Management**: PM2 Clustered mode (`skillnox-prod`) running 4 Node.js 22 / Express.js workers on `:3000`.
+    *   **Routing & Controller**: Express.js APIs + modular routers (`server/routes/assess.ts`, `sections.ts`, `repo.ts`, `repo-ai.ts`) validated dynamically using Zod schemas and Origin/`Sec-Fetch-Site` CSRF defense.
+    *   **Database Access**: Drizzle ORM providing type-safe SQL query generation over PostgreSQL 18 (`15` tables).
+    *   **Sandboxed Code & Repo Runners**: `AsyncSemaphore` (`MAX_CONCURRENT_EXECUTIONS=3`) plus Dockerized sandboxes (`docker/sandbox.Dockerfile`, `docker/repo-sandbox.Dockerfile`, `repo-runner.ts` `AsyncSemaphore(4)` / `MAX_REPO_QUEUE=50`).
+    *   **AI Proctoring & Email**: Round-robin NVIDIA NIM Vision (`meta/llama-3.2-11b-vision-instruct`) + Groq Whisper (`whisper-large-v3-turbo`) in `server/nvidia-proctor.ts`, plus Brevo API v3 round-robin mailers in `server/email.ts`.
 3.  **Data & Cache Layers**:
-    *   **PostgreSQL 12**: Relational database with connection pooling (25/worker, max 300 connections) and write-optimized configurations (`synchronous_commit = off`).
-    *   **Redis Cache & Pub/Sub Store**: Dedicated cache layer managing shared session states, real-time leaderboard indexes, and cross-worker cache invalidation broadcasts (`skillnox:cache:invalidate` channel).
+    *   **PostgreSQL 18**: Relational database (`kitaghire`) with connection pooling (`max <= 20` per worker) and write-optimized session GUCs (`synchronous_commit = off`, `statement_timeout = 10000`).
+    *   **Redis Cache & Pub/Sub Store**: Dedicated `skillnox-redis` (`redis:7-alpine`, `:6381`, `512mb` `volatile-lru`) managing shared session states, Socket.IO adapter, Repo-IDE drafts, and cross-worker cache invalidation broadcasts (`skillnox:cache:invalidate`).
     *   **UltraCache**: 3-Tier cache mechanism utilizing local LRU cache with Redis Pub/Sub invalidations and Singleflight DB query coalescing.
 
 ```
@@ -540,7 +542,7 @@ To support 5,000+ concurrent virtual users without DB connection starvation or t
 
 ---
 
-**Document Version**: 2.0  
-**Last Updated**: May 2026  
+**Document Version**: 2.1  
+**Last Updated**: December 2026  
 **Author**: Development Team  
-**Review Status**: Approved  
+**Review Status**: Verified against Production Source

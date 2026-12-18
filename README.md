@@ -43,7 +43,7 @@
 ## 👨‍💻 About Me
 
 ```
-🔭  Deployed:    Skillnox.AI — AI interview simulator · local Qwen 2.5 LLM · live at skillnoxai.kitaghire.in
+🔭  Deployed:    Skillnox.AI — Cloud AI interview & Career-Ops engine (Groq + NVIDIA NIM · 1,000 VUs 0% err) · skillnoxai.kitaghire.in
 🏗️  Running:     Skillnox (5k VUs · 100% load test) · KITAghire.in (live college T&P portal)
 🏆  Won:         1st Place — Elevate X Hackathon · 3rd Place — Dept. Hackathon (StudentConnect)
 🌐  Led:         Google Student Ambassador @ KITS · 300+ member community · 7+ technical workshops
@@ -82,8 +82,8 @@
 ### 🤖 Artificial Intelligence
 [![Oracle OCI GenAI](https://img.shields.io/badge/Oracle%20OCI%20GenAI-F80000?style=for-the-badge&logo=oracle&logoColor=white)](https://www.oracle.com/artificial-intelligence/)
 [![Gemini API](https://img.shields.io/badge/Gemini%20API-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://deepmind.google/technologies/gemini/)
-[![Ollama](https://img.shields.io/badge/Ollama-000000?style=for-the-badge&logo=ollama&logoColor=white)](https://ollama.com/)
-[![Local LLMs](https://img.shields.io/badge/Local%20LLMs%20(Qwen%202.5)-7C3AED?style=for-the-badge&logo=huggingface&logoColor=white)](https://github.com/QwenLM/Qwen)
+[![Groq](https://img.shields.io/badge/Groq-F55036?style=for-the-badge)](https://groq.com/)
+[![NVIDIA NIM](https://img.shields.io/badge/NVIDIA_NIM-76B900?style=for-the-badge&logo=nvidia&logoColor=white)](https://build.nvidia.com/)
 
 ### 🏢 Enterprise Platforms
 [![ServiceNow](https://img.shields.io/badge/ServiceNow-00C875?style=for-the-badge&logo=servicenow&logoColor=white)](https://www.servicenow.com/)
@@ -108,42 +108,48 @@
 *   **Load Test Results (20-min peak · June 26, 2026):** 146,045 requests · 118.7 req/s throughput · **100.00% success rate (0 failures)** · P99 latency 17.12ms — verified improvement from 99.66% baseline through three optimization iterations.
 *   **Performance Engineering:** 3-tier leaderboard cache (local LRU with stale-while-revalidate → shared Redis → PostgreSQL with request deduplication and query coalescing) preventing database stampedes under concurrent submissions.
 *   **Memory Optimization:** Fixed worker cache eviction storms by tuning memory pressure middleware limits (1200MB threshold) and resolving garbage collection event-loop blocking.
-*   **Security & Anti-Cheat:** Full-browser protection — active tab-switch tracking, keyboard event interception, DevTools/AI extension blocking.
+*   **Proctoring & Multi-Round Repo Assessments:** NVIDIA Vision (`meta/llama-3.2-11b-vision-instruct`) + Groq Whisper STT verification, token-based candidate invitations, timed sections, and Docker-sandboxed full-stack Repo-IDE grading (`15` PostgreSQL tables).
+*   **Security & Anti-Cheat:** Fetch-Metadata / Origin CSRF checks, SRI-verified Monaco loader, externalized anti-cheat listeners, active tab-switch tracking, and DevTools blocking.
 *   **CI/CD Pipeline:** GitHub Actions workflows running compilation checks, migrations, Jest unit tests, and Playwright E2E tests on spin-up PostgreSQL/Redis containers.
 
 | Document | Link |
 |---|---|
 | 📊 **Load Test Proof** | [20-Min 5,000 VU Stress Test Report →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox/STRESS_TEST_REPORT.md) |
 | 📐 **System Architecture** | [Architecture Design & Caching Blueprint →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox/ARCHITECTURE.md) |
-| 🗄️ **Database Design** | [Database Schema & SQL Table Structure →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox/DATABASE_SCHEMA.md) |
+| ⚙️ **Current Topology** | [PM2 Cluster, Sandboxes & AI Proctoring →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox/ARCHITECTURE_CURRENT.md) |
+| 🔄 **Production Ops** | [Production Workflow & CI/CD Guide →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox/PRODUCTION_WORKFLOW_GUIDE.md) |
+| 🗄️ **Database Design** | [15-Table Schema & SQL DDL →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox/DATABASE_SCHEMA.md) |
+| 📚 **API Reference** | [REST, Repo-IDE, Invite & Socket APIs →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox/API_REFERENCE.md) |
 | 💻 **Code Walkthrough** | [Production Code Showcase →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox/CODE_SHOWCASE.md) |
 | 📈 **Scaling Guide** | [5,000+ User System Scaling Blueprint →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox/SCALING_GUIDE_5000_USERS.md) |
 | 🧪 **Test Strategy** | [Testing Architecture & Coverage Report →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox/TESTING.md) |
 | 🔧 **Infrastructure Ops** | [Deployment & OS Socket Tuning Guide →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox/DEPLOYMENT_GUIDE.md) |
 | 🔗 **Live Portal** | [skillnox.kitaghire.in](https://skillnox.kitaghire.in) |
-| 🛠️ **Stack** | React · Node.js · Express · PostgreSQL · Redis · Drizzle ORM |
+| 🛠️ **Stack** | React · Node.js · Express · PostgreSQL 18 · Redis 7 · Drizzle ORM · Docker · NVIDIA NIM / Groq |
 
 ---
 
-### 🤖 Skillnox.AI — *AI-Powered Placement Interview Simulator · Live*
+### 🤖 Skillnox.AI — *AI Placement Interview & Career-Ops Platform · Live*
 
-> Full-stack AI interview simulation platform with local LLM inference, multi-round placement workflows, and recruiter portfolio sharing — built for complete on-premise data privacy.
+> Full-stack AI interview simulator and India job intelligence engine running on a 4-worker Node.js PM2 cluster + dual FastAPI Cloud LLM routers (`Groq` + `NVIDIA NIM`) — soak-tested at **1,000 concurrent VUs** over 50 minutes with **0.000% flow error rate** and **p99 ≤ 530 ms**.
 
-*   **Local LLM Inference Pipeline:** Runs Qwen 2.5 3B via Ollama for real-time answer evaluation and dynamic question generation — zero external API dependencies, zero data leaks.
-*   **Multi-Round Simulation Engine:** Orchestrates Aptitude → Technical → HR rounds with configurable score-gating thresholds, mirroring real placement drives across 23 companies (TCS, Google, Amazon, Goldman Sachs, etc.).
-*   **Evaluation Queue with Concurrency Control:** Priority-based task queue with bounded parallelism (max 2 active LLM calls), retry backoff (3 attempts × exponential delay), and load shedding at 100 pending tasks.
-*   **Recruiter Portfolio Sharing:** Students generate privacy-masked public report links — emails, roll numbers, and voice/video logs stripped from the public REST API response.
-*   **25,000-Sample Fine-Tuning Dataset:** Structured JSONL training corpus covering 2025–26 trending topics (RAG, Vector Databases, LLM fine-tuning, System Design) for offline model improvement.
-*   **Admin Campaign Scheduler:** Placement officers schedule automated mock drives targeting specific departments, with a background worker auto-enrolling students at configured launch time.
+*   **Cloud LLM Failover & Redis `429` Cooldowns:** Routes through dual load-balanced FastAPI instances (`:8060` primary / `:8061` standby, `asyncio.Semaphore(150)`) using Groq (`openai/gpt-oss-20b`, `p50 = 669 ms`, `p95 = 976 ms`) with automatic failover to NVIDIA NIM (`nemotron-3.5-bolt-e4b`) via shared Redis `429` cooldown keys — removing CPU-bound local Ollama from production (`3.17–3.74 tok/s` baseline).
+*   **$O(\log N)$ Binary Max-Heap Queue & Worker Threads:** Bounded-concurrency `EvaluationQueue` (`8`/worker, cap `2,000`, `3` retries × `5s`) paired with off-thread `BcryptWorkerPool` and parallel `pdfjs-dist` resume workers to eliminate event-loop stalls (`56,404` answers evaluated in `mock_50m` with `0` queue buildup and `18.0 ms` ack `p99`).
+*   **Career-Ops India Job Scanner & 1-Page CV Engine:** Embedded [`career-ops`](https://github.com/career-ops-hq/career-ops) (`9480835ca`) scanning **67 curated India enterprise & Wellfound startup boards**, cached via Redis SWR snapshots (`17` PostgreSQL tables), generating A–F match evaluations and fact-gated 1-page PDF CVs.
+*   **Verified Benchmarks & Testing:** `14,101` completed interviews (`0` interrupted) in the 50-minute `k6` soak, `0.000%` error in real-cloud `8`-VU failover checks, and `17/17` passing PyTest tests.
 
 | Document | Link |
 |---|---|
 | 🔗 **Live Platform** | [skillnoxai.kitaghire.in](https://skillnoxai.kitaghire.in) |
-| 📐 **System Architecture** | [Architecture Design & AI Pipeline →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox_ai/ARCHITECTURE.md) |
-| 🗄️ **Database Design** | [Database Schema & ER Diagram →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox_ai/DATABASE_SCHEMA.md) |
+| 📊 **50-Min Load Test Report** | [1,000-VU k6 Stress Test & Telemetry →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox_ai/LOAD_TEST_REPORT.md) |
+| 📈 **Architecture & Benchmarks** | [Full Dossier, LLM Migration & Caveats →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox_ai/ARCHITECTURE_AND_BENCHMARKS.md) |
+| 📐 **System Architecture** | [Cluster, FastAPI & Interview Flow →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox_ai/ARCHITECTURE.md) |
+| 🗄️ **Database Design** | [17-Table PostgreSQL 18 Schema →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox_ai/DATABASE_SCHEMA.md) |
+| 🎯 **Career-Ops & Scanner** | [67 India Boards & 1-Page CV Pipeline →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox_ai/CAREER_OPS_AND_SCANNER.md) |
+| ⚡ **Redis & Caching** | [SWR Snapshots, Lua Locks & Pool Tuning →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox_ai/REDIS_AND_SCALING_ARCHITECTURE.md) |
 | 💻 **Code Walkthrough** | [Production Code Showcase →](https://github.com/surendravarikallu/surendravarikallu/blob/main/docs/skillnox_ai/CODE_SHOWCASE.md) |
 | 📁 **Codebase** | [skillnox_ai Repository →](https://github.com/surendravarikallu/skillnox_ai) |
-| 🛠️ **Stack** | React · TypeScript · Node.js · Express · PostgreSQL · Drizzle ORM · Python · FastAPI · Ollama · Qwen 2.5 |
+| 🛠️ **Stack** | React · TypeScript · Node.js 22 · Express · PostgreSQL 18 · Drizzle ORM · Redis 7 · Python FastAPI · Groq · NVIDIA NIM |
 
 ---
 

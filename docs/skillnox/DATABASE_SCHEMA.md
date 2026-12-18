@@ -1,6 +1,6 @@
-﻿# Skillnox Database Schema & Relational Specifications
+# Skillnox Database Schema & Relational Specifications
 
-This document defines the relational database architecture for the Skillnox Contest Platform, built on PostgreSQL 12. It covers our entity relationships, indexes, query optimizations, and connection pooling parameters.
+This document defines the relational database architecture for the Skillnox Contest & Technical Assessment Platform, running on **PostgreSQL 18** (`kitaghire` production database, with optional `postgres:16-alpine` local container in `docker-compose.yml`). It covers all **15 verified Drizzle ORM tables** in `shared/schema.ts`, entity relationships, indexes, and connection pooling parameters.
 
 ---
 
@@ -120,22 +120,115 @@ erDiagram
         jsonb mcq_option_orders
         timestamp created_at
     }
-    
+
+    proctoring_events {
+        varchar id PK
+        varchar contest_id FK
+        varchar user_id FK
+        varchar event_type
+        real confidence
+        boolean ai_verified
+        jsonb ai_response
+        text transcript
+        varchar snapshot_path
+        varchar audio_path
+        timestamp created_at
+    }
+
+    assessment_invitations {
+        varchar id PK
+        varchar contest_id FK
+        varchar email
+        varchar token UK
+        varchar status
+        timestamp expires_at
+        jsonb student_data
+        timestamp terms_accepted_at
+        timestamp precheck_passed_at
+        varchar user_id FK
+        varchar claimed_session_id
+        timestamp created_at
+    }
+
+    contest_sections {
+        varchar id PK
+        varchar contest_id FK
+        integer order_index
+        varchar title
+        varchar section_type
+        integer duration_seconds
+        boolean is_timed
+        boolean lock_on_advance
+        integer run_cooldown_seconds
+        varchar ai_assistant_mode
+        jsonb config
+    }
+
+    participant_section_states {
+        varchar id PK
+        varchar contest_id FK
+        varchar user_id FK
+        varchar section_id FK
+        varchar status
+        timestamp started_at
+        timestamp expires_at
+        timestamp locked_at
+        integer score
+        integer max_score
+    }
+
+    repo_challenges {
+        varchar id PK
+        varchar contest_id FK
+        varchar section_id FK
+        varchar title
+        varchar template_key
+        jsonb starter_files
+        jsonb writable_paths
+        jsonb grading_tests
+        integer points
+        integer time_limit_ms
+    }
+
+    repo_submissions {
+        varchar id PK
+        varchar user_id FK
+        varchar contest_id FK
+        varchar section_id FK
+        varchar challenge_id FK
+        jsonb files_snapshot
+        jsonb test_summary
+        varchar status
+        integer score
+        boolean is_final
+        timestamp submitted_at
+    }
+
     sessions {
         varchar sid PK
         jsonb sess
         timestamp expire
     }
-    
+
     users ||--o{ contests : creates
     users ||--o{ submissions : makes
     users ||--o{ contest_participants : participates
     users ||--o{ student_question_orders : has_randomized
+    users ||--o{ proctoring_events : flagged_in
+    users ||--o{ participant_section_states : tracks
+    users ||--o{ repo_submissions : submits
     contests ||--o{ problems : contains
     contests ||--o{ mcq_questions : contains
     contests ||--o{ submissions : receives
     contests ||--o{ contest_participants : has
     contests ||--o{ student_question_orders : structures
+    contests ||--o{ proctoring_events : logs
+    contests ||--o{ assessment_invitations : invites
+    contests ||--o{ contest_sections : divides_into
+    contests ||--o{ repo_challenges : includes
+    contest_sections ||--o{ participant_section_states : tracks
+    contest_sections ||--o{ repo_challenges : groups
+    repo_challenges ||--o{ repo_submissions : graded_by
     problems ||--o{ test_cases : has
     problems ||--o{ submissions : receives
     mcq_questions ||--o{ submissions : receives
@@ -284,7 +377,114 @@ CREATE TABLE student_question_orders (
     mcq_option_orders JSONB,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-CREATE UNIQUE INDEX idx_student_question_orders_contest_user ON student_question_orders(contest_id, user_id);
+CREATE UNIQUE INDEX uq_student_question_orders_contest_user ON student_question_orders(contest_id, user_id);
+
+-- 11. Proctoring Events Table (NVIDIA Vision & Groq Whisper Logs)
+CREATE TABLE proctoring_events (
+    id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+    contest_id VARCHAR NOT NULL REFERENCES contests(id),
+    user_id VARCHAR NOT NULL REFERENCES users(id),
+    event_type VARCHAR NOT NULL, -- 'phone_detected' | 'voice_detected'
+    confidence REAL,
+    ai_verified BOOLEAN DEFAULT FALSE,
+    ai_response JSONB,
+    transcript TEXT,
+    snapshot_path VARCHAR,
+    audio_path VARCHAR,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_proctoring_events_contest_user ON proctoring_events(contest_id, user_id);
+CREATE INDEX idx_proctoring_events_contest ON proctoring_events(contest_id);
+
+-- 12. Assessment Invitations Table (Token-Based Invite Onboarding)
+CREATE TABLE assessment_invitations (
+    id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+    contest_id VARCHAR NOT NULL REFERENCES contests(id),
+    email VARCHAR NOT NULL,
+    token VARCHAR UNIQUE NOT NULL,
+    status VARCHAR NOT NULL DEFAULT 'pending', -- pending | registered | terms_accepted | precheck_passed | started | completed | expired
+    expires_at TIMESTAMP NOT NULL,
+    student_data JSONB,
+    terms_accepted_at TIMESTAMP,
+    precheck_passed_at TIMESTAMP,
+    user_id VARCHAR REFERENCES users(id),
+    claimed_session_id VARCHAR,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_invitations_token ON assessment_invitations(token);
+CREATE INDEX idx_invitations_contest ON assessment_invitations(contest_id);
+CREATE UNIQUE INDEX uq_invitations_contest_email ON assessment_invitations(contest_id, email);
+
+-- 13. Contest Sections Table (Multi-Round & Timed Section Control)
+CREATE TABLE contest_sections (
+    id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+    contest_id VARCHAR NOT NULL REFERENCES contests(id) ON DELETE CASCADE,
+    order_index INTEGER NOT NULL,
+    title VARCHAR NOT NULL,
+    description TEXT,
+    section_type VARCHAR NOT NULL, -- 'coding' | 'repo' | 'work_sim' | 'work_style' | 'mcq' | 'survey'
+    duration_seconds INTEGER NOT NULL DEFAULT 0,
+    is_timed BOOLEAN NOT NULL DEFAULT FALSE,
+    lock_on_advance BOOLEAN NOT NULL DEFAULT TRUE,
+    run_cooldown_seconds INTEGER NOT NULL DEFAULT 0,
+    ai_assistant_mode VARCHAR NOT NULL DEFAULT 'off', -- 'off' | 'guardrailed'
+    config JSONB DEFAULT '{}'::jsonb,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_contest_sections_contest ON contest_sections(contest_id, order_index);
+
+-- 14. Participant Section States Table
+CREATE TABLE participant_section_states (
+    id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+    contest_id VARCHAR NOT NULL REFERENCES contests(id) ON DELETE CASCADE,
+    user_id VARCHAR NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    section_id VARCHAR NOT NULL REFERENCES contest_sections(id) ON DELETE CASCADE,
+    status VARCHAR NOT NULL DEFAULT 'not_started', -- 'not_started' | 'active' | 'locked' | 'expired'
+    started_at TIMESTAMP,
+    expires_at TIMESTAMP,
+    locked_at TIMESTAMP,
+    last_run_at TIMESTAMP,
+    score INTEGER NOT NULL DEFAULT 0,
+    max_score INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE UNIQUE INDEX uq_participant_section_state ON participant_section_states(contest_id, user_id, section_id);
+CREATE INDEX idx_participant_section_contest_user ON participant_section_states(contest_id, user_id);
+
+-- 15a. Repo Challenges Table (In-Browser Full-Stack Repo IDE Tasks)
+CREATE TABLE repo_challenges (
+    id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+    contest_id VARCHAR NOT NULL REFERENCES contests(id) ON DELETE CASCADE,
+    section_id VARCHAR REFERENCES contest_sections(id) ON DELETE CASCADE,
+    title VARCHAR NOT NULL,
+    readme_md TEXT NOT NULL,
+    template_key VARCHAR NOT NULL DEFAULT 'moviedb-mern',
+    starter_files JSONB NOT NULL,
+    writable_paths JSONB NOT NULL,
+    grading_tests JSONB NOT NULL,
+    points INTEGER NOT NULL DEFAULT 100,
+    time_limit_ms INTEGER NOT NULL DEFAULT 30000,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_repo_challenges_contest ON repo_challenges(contest_id, order_index);
+
+-- 15b. Repo Submissions Table
+CREATE TABLE repo_submissions (
+    id VARCHAR PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id VARCHAR NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    contest_id VARCHAR NOT NULL REFERENCES contests(id) ON DELETE CASCADE,
+    section_id VARCHAR REFERENCES contest_sections(id) ON DELETE SET NULL,
+    challenge_id VARCHAR NOT NULL REFERENCES repo_challenges(id) ON DELETE CASCADE,
+    files_snapshot JSONB NOT NULL,
+    test_summary JSONB NOT NULL,
+    raw_output TEXT,
+    status VARCHAR NOT NULL, -- 'passed' | 'partial' | 'failed' | 'error' | 'timeout'
+    score INTEGER NOT NULL DEFAULT 0,
+    is_final BOOLEAN NOT NULL DEFAULT FALSE,
+    submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX idx_repo_submissions_lookup ON repo_submissions(contest_id, user_id, challenge_id);
 ```
 
 ---
@@ -303,8 +503,7 @@ Below is a visual representation of the database tables and schemas as rendered 
 - **Leaderboard Queries**: Real-time ranking tables pull scores from `contest_participants`. A composite index on `(contest_id, total_score DESC)` allows PostgreSQL to fetch pre-sorted candidate rankings instantly for leaderboard rendering.
 - **Randomized Order Syncing**: When question randomization is enabled, the composite index on `student_question_orders(contest_id, user_id)` allows instant retrieval of the student's custom layout.
 
-### 4.2 Database Connection Configuration
-To prevent pool exhaustion when PM2 runs 4-8 concurrent workers, PostgreSQL and our node client pool (`db.ts`) are tuned with specific parameters:
-- **Client Pool size**: 10 connections/worker (total 40-80 active pool connections; safely under Postgres's configured `max_connections = 300`).
-- **Synchronous Commits**: Configured to `synchronous_commit = off` for non-critical submission logging. This tells PostgreSQL to flush writes in batches to disk every 0.5-1s instead of blocking the request thread during disk writes, boosting write throughput by 3x.
-- **Memory Settings**: Active connections execute with `SET work_mem = '4MB'` to prevent sort queries from swapping to temporary disk files, and `random_page_cost = 1.1` to optimize query plans for SSD reads.
+### 4.2 Database Connection Configuration (`server/db.ts`)
+To share PostgreSQL 18 headroom cleanly across PM2 cluster workers (`instances: 4`), `server/db.ts` configures `pg.Pool` with:
+- **Client Pool size**: `max = Math.min(20, parseInt(DB_POOL_MAX))` (default `12`, `min: 4`, `idleTimeoutMillis: 30000`, `connectionTimeoutMillis: 15000`, `keepAlive: true`).
+- **Session GUCs (`pool.on('connect')`)**: Non-Neon connections execute `SET synchronous_commit = off; SET statement_timeout = 10000; SET idle_in_transaction_session_timeout = 10000; SET work_mem = '4MB'; SET effective_cache_size = '128MB'; SET random_page_cost = 1.1;` to cap runaway queries at `10s` and optimize SSD index plans.

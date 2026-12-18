@@ -1,68 +1,56 @@
 # Skillnox.AI — Production Code Quality & Architecture Showcase
 
+> **Related Engineering Docs:** [Architecture & Benchmarks](./ARCHITECTURE_AND_BENCHMARKS.md) · [Full 50-Min Load Test Report](./LOAD_TEST_REPORT.md) · [Cloud AI Models](./README_AI_MODELS.md)
+
 The Skillnox.AI repository is open-source at [github.com/surendravarikallu/skillnox_ai](https://github.com/surendravarikallu/skillnox_ai). This document highlights key engineering patterns that demonstrate production-grade software design.
 
 ---
 
-## 1. Evaluation Queue with Concurrency Control (`evaluation-queue.ts`)
+## 1. $O(\log N)$ Binary Max-Heap Evaluation Queue (`server/evaluation-queue.ts`)
 
-To prevent LLM inference from blocking the Express event loop, all answer evaluations are routed through a priority queue with bounded concurrency, retry backoff, and graceful degradation:
+To prevent LLM network latency from blocking the Express event loop—and eliminate the $O(N^2)$ `Array.sort()` + `shift()` stall seen in early 30-minute load tests—all answer evaluations are scheduled through an in-process binary max-heap queue (`CONCURRENT_LIMIT = 8` per PM2 worker, `32` across the `4`-worker cluster, `MAX_QUEUE_SIZE = 2000`) with FIFO tie-breaking (`seq`), bounded exponential retries (`3` retries × `5s`), and graceful load shedding:
 
 ```typescript
+const MAX_QUEUE_SIZE = 2000;
+const MAX_RETRIES = 3;
+// Regulated to 8 concurrent tasks per Node worker (32 across 4-worker PM2 cluster)
+const CONCURRENT_LIMIT = Math.max(1, parseInt(process.env.EVAL_QUEUE_CONCURRENCY || "8", 10));
+const RETRY_BACKOFF_MS = 5000;
+
 class EvaluationQueue {
-  private queue: EvaluationTask[] = [];
-  private activeCount = 0;
-  private concurrentLimit = 2;        // Max parallel LLM calls
-  private maxQueueSize = 100;         // Load shedding threshold
-  private maxRetries = 3;             // Per-task retry limit
+  private heap: EvaluationTask[] = [];
+  private seqCounter = 0;
 
-  public async add(questionId: string, answer: string, questionText: string, priority = 1): Promise<boolean> {
-    if (this.queue.length >= this.maxQueueSize) {
-      // Load shedding: reject and apply heuristic scoring
-      await this.applyFallback(questionId, answer);
-      return false;
-    }
-
-    this.queue.push({ questionId, answer, questionText, retryCount: 0, priority });
-    this.queue.sort((a, b) => b.priority - a.priority);  // Priority scheduling
-    this.process();
-    return true;
+  private higherPriority(a: EvaluationTask, b: EvaluationTask): boolean {
+    if (a.priority !== b.priority) return a.priority > b.priority;
+    return a.seq < b.seq; // FIFO within equal priority
   }
 
-  private async process() {
-    if (this.activeCount >= this.concurrentLimit || this.queue.length === 0) return;
-    this.activeCount++;
-    const task = this.queue.shift()!;
-
-    try {
-      const evaluation = await evaluateAnswer(task.answer, task.questionText);
-      await storage.updateInterviewQuestion(task.questionId, {
-        score: evaluation.score,
-        feedback: evaluation.feedback,
-      });
-    } catch (error) {
-      if (task.retryCount < this.maxRetries) {
-        task.retryCount++;
-        // Exponential backoff: 5s, 10s, 15s
-        setTimeout(() => {
-          this.queue.push(task);
-          this.process();
-        }, 5000 * task.retryCount);
-      } else {
-        await this.applyFallback(task.questionId, task.answer);
-      }
-    } finally {
-      this.activeCount--;
-      this.process();  // Drain next task
+  public async add(
+    questionId: string,
+    answer: string,
+    questionText: string,
+    interviewId?: string,
+    priority = 1,
+  ): Promise<boolean> {
+    if (this.heap.length >= MAX_QUEUE_SIZE) {
+      this.loadShedTotal++;
+      void this.applyFallback(questionId, answer);
+      return false;
     }
+    this.heapPush({
+      questionId, answer, questionText, interviewId,
+      retryCount: 0, priority, seq: ++this.seqCounter,
+    });
+    this.drainQueue();
+    return true;
   }
 }
 ```
 
-**Design decisions:**
-- **Concurrency = 2**: Ollama inference is GPU-bound; more parallelism causes memory thrashing.
-- **Priority sorting**: Ensures urgent evaluations (e.g., final round answers) are processed first.
-- **Heuristic fallback**: Word-count-based scoring ensures students always receive feedback, even under extreme load.
+**Verified Load Impact (`k6 v0.54.0` `mock_50m`, `1,000` VUs):**
+- `56,404` answer evaluations processed with **`maxQueuePending = 0`**, `0` fallbacks, `0` retries, and Answer Ack `p99 = 18.0 ms`.
+- Replaces legacy `concurrency = 2` GPU-bound Ollama queueing (`Groq` → `NVIDIA NIM` cloud pools handle parallel network I/O cleanly across dual `:8060`/`:8061` FastAPI instances).
 
 ---
 

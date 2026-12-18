@@ -5,8 +5,8 @@
 | Field | Value |
 |-------|-------|
 | **Document Title** | Deployment Guide - Skillnox Contest Platform |
-| **Version** | 1.0 |
-| **Date** | December 2024 |
+| **Version** | 2.1 |
+| **Date** | December 2026 |
 | **Author** | DevOps Team |
 | **Status** | Approved |
 
@@ -33,17 +33,17 @@ This guide provides comprehensive instructions for deploying the Skillnox contes
 ### 3.2 Software Requirements
 
 #### Required Software
-- **Node.js**: Version 18.0 or higher
-- **npm**: Version 8.0 or higher
-- **PostgreSQL**: Version 12 or higher
-- **Redis**: Version 6.0 or higher
+- **Node.js**: Version 22.x (18+ minimum)
+- **npm**: Version 9.0 or higher
+- **PostgreSQL**: Version 18 (`kitaghire` production) or 16+
+- **Redis**: Version 7 (`redis:7-alpine`, `skillnox-redis` on `:6381`)
 - **Git**: Version 2.0 or higher
 
 #### Optional Software
-- **Docker**: Version 20.0 or higher
+- **Docker**: Version 20.0 or higher (for `skillnox-redis` and `docker/sandbox.Dockerfile` / `docker/repo-sandbox.Dockerfile`)
 - **Docker Compose**: Version 2.0 or higher
-- **Nginx**: Version 1.18 or higher (for production)
-- **PM2**: Version 5.0 or higher (for process management)
+- **Nginx / Cloudflare Tunnel**: Reverse proxy / TLS ingress in production
+- **PM2**: Version 5.0 or higher (`ecosystem.config.cjs`, `skillnox-prod` cluster)
 
 ## 4. Environment Setup
 
@@ -72,12 +72,12 @@ SESSION_SECRET=your-development-session-secret
 # Environment
 NODE_ENV=development
 
-# Redis Configuration (Optional for development)
-REDIS_URL=redis://localhost:6379
+# Redis Configuration
+REDIS_URL=redis://localhost:6381
 
 # Server Configuration
-PORT=5000
-CLIENT_URL=http://localhost:3000
+PORT=3000
+PUBLIC_APP_URL=https://skillnox.kitaghire.in
 ```
 
 #### Step 4: Database Setup
