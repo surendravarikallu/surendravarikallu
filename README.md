@@ -54,7 +54,7 @@ These are k6 tests with virtual users. Skillnox ran with simulated code executio
 | Project | What it does | Links |
 | :-- | :-- | :-- |
 | **Global Smile** | Smile previews, treatment costs and follow-ups for dental clinics. First prize at Elevate X. | [Code](https://github.com/surendravarikallu/Global-Smile) · [Live](https://global-smile-lc5h.onrender.com/) |
-| **Student Connect** | Students share resources and work on projects together. Third prize at the CSE hackathon. | [Code](https://github.com/surendravarikallu/HSJM) · [Live](https://studentconnect-sjc1.onrender.com/) |
+| **Student Connect** | A marketplace where verified college students find short local jobs. Third prize at the CSE hackathon. | [Code](https://github.com/surendravarikallu/HSJM) · [Live](https://studentconnect-sjc1.onrender.com/) |
 | **Bug Bounty** | A security contest with log analysis, vulnerable web apps and team scoring. | [Code](https://github.com/surendravarikallu/Bug_Bounty) · [Live](https://bug-bounty-j687.onrender.com/) |
 | **Algo Assistant** | A chat assistant that drafts Algorand tokens, NFTs and smart contracts. | [Code](https://github.com/surendravarikallu/Algo-assistant) |
 
